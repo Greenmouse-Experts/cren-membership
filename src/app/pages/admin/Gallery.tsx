@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "react-toastify";
@@ -10,21 +10,11 @@ import ReusableModal from "@/app/components/ReusableModal";
 import AddGallery from "@/app/admin/Gallery/AddDGallery";
 import EditGallery from "@/app/admin/Gallery/EditGallery";
 import ViewGallery from "@/app/admin/Gallery/ViewGallery";
+import { getGalleryCategories, isGalleryPublished, parseGalleryTags } from "@/lib/gallery";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { GalleryItem } from "@/types/api";
-
-/** The API returns gallery status in inconsistent shapes (1/0, "true", "published"). */
-const isPublished = (item: GalleryItem) => {
-  const { status } = item;
-  if (typeof status === "boolean") return status;
-  if (typeof status === "number") return status === 1;
-  if (typeof status === "string") {
-    return ["1", "true", "published", "active"].includes(status.trim().toLowerCase());
-  }
-  return false;
-};
 
 const GalleryPage = () => {
   const query = useGetHook<GalleryItem[]>("admin/frontend/gallery");
@@ -38,8 +28,16 @@ const GalleryPage = () => {
 
   const [selected, setSelected] = useState<GalleryItem | null>(null);
   const [publishAction, setPublishAction] = useState<"publish" | "unpublish">("publish");
+  const [activeCategory, setActiveCategory] = useState<string>("all");
 
-  const galleryItems = query.data?.data ?? [];
+  const galleryItems = useMemo(() => query.data?.data ?? [], [query.data?.data]);
+  const existingCategories = useMemo(() => getGalleryCategories(galleryItems), [galleryItems]);
+
+  const visibleItems = useMemo(() => {
+    if (activeCategory === "all") return galleryItems;
+    const target = activeCategory.toLowerCase();
+    return galleryItems.filter((item) => item.category?.trim().toLowerCase() === target);
+  }, [galleryItems, activeCategory]);
 
   const openView = (item: GalleryItem) => {
     setSelected(item);
@@ -63,7 +61,7 @@ const GalleryPage = () => {
 
   const openPublishToggle = (item: GalleryItem) => {
     setSelected(item);
-    setPublishAction(isPublished(item) ? "unpublish" : "publish");
+    setPublishAction(isGalleryPublished(item) ? "unpublish" : "publish");
     setShowPublish(true);
   };
 
@@ -119,6 +117,42 @@ const GalleryPage = () => {
           </Button>
         </div>
 
+        {existingCategories.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveCategory("all")}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                activeCategory === "all"
+                  ? "bg-[#075b2f] text-white"
+                  : "bg-[#f1f5ec] text-[#075b2f] hover:bg-[#075b2f]/10"
+              }`}
+            >
+              All ({galleryItems.length})
+            </button>
+            {existingCategories.map((category) => {
+              const count = galleryItems.filter(
+                (item) => item.category?.trim().toLowerCase() === category.toLowerCase(),
+              ).length;
+              const isSelected = activeCategory.toLowerCase() === category.toLowerCase();
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setActiveCategory(category)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    isSelected
+                      ? "bg-[#075b2f] text-white"
+                      : "bg-[#f1f5ec] text-[#075b2f] hover:bg-[#075b2f]/10"
+                  }`}
+                >
+                  {category} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="mt-6">
           {query.isLoading ? (
             <div className="grid grid-cols-[repeat(auto-fill,_minmax(22.5rem,_1fr))] gap-8">
@@ -141,94 +175,133 @@ const GalleryPage = () => {
                 Try Again
               </Button>
             </div>
-          ) : galleryItems.length === 0 ? (
+          ) : visibleItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
-              <p className="font-semibold text-[#075b2f]">No gallery images yet</p>
+              <p className="font-semibold text-[#075b2f]">
+                {galleryItems.length === 0 ? "No gallery images yet" : "No images in this category"}
+              </p>
               <p className="mt-1 text-sm text-[#62705f]">
-                Click “Add” to upload the first gallery image.
+                {galleryItems.length === 0
+                  ? "Click “Add” to upload the first gallery image."
+                  : "Try selecting another category or upload a new image."}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-4 gap-8">
-              {galleryItems.map((item, index) => (
-                <article
-                  key={item.id ?? index}
-                  className="group cursor-pointer rounded-lg border border-black/10 bg-white shadow-[0_18px_36px_-30px_rgba(7,91,47,0.55)] transition-transform duration-150 hover:-translate-y-0.5"
-                  onClick={() => openView(item)}
-                >
-                  <h6 className="px-4 pt-4 text-center text-[1.05rem] font-semibold capitalize text-[#075b2f]">
-                    {item.title}
-                  </h6>
-                  <div className="relative mt-3">
-                    <img
-                      src={item.image ?? ""}
-                      alt={item.title ?? "Gallery image"}
-                      loading="lazy"
-                      className="w-full object-cover"
-                    />
-                    <div
-                      className="absolute right-3  flex items-center gap-1 rounded-md bg-white/95 p-1.5 shadow-sm bottom-0"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <Badge
-                        className={
-                          isPublished(item)
-                            ? "border border-transparent bg-[#075b2f]/10 text-[#075b2f]"
-                            : "border border-transparent bg-amber-500/15 text-amber-700"
-                        }
-                      >
-                        {isPublished(item) ? "Published" : "Draft"}
-                      </Badge>
-                      <span className="px-1 text-[0.72rem] text-[#5f6a62]">
-                        {dayjs(item.created_at).format("DD MMM YYYY")}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                          isPublished(item)
-                            ? `Unpublish ${item.title ?? "gallery image"}`
-                            : `Publish ${item.title ?? "gallery image"}`
-                        }
-                        title={isPublished(item) ? "Unpublish" : "Publish"}
-                        onClick={() => openPublishToggle(item)}
-                        className="hidden h-7 w-7 text-[#015907] hover:bg-[#015907]/10 group-hover:inline-flex"
-                      >
-                        {isPublished(item) ? (
-                          <EyeOff className="!size-3.5" />
-                        ) : (
-                          <Eye className="!size-3.5" />
-                        )}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Edit ${item.title ?? "gallery image"}`}
-                        onClick={() => openEditFromCard(item)}
-                        className="hidden h-7 w-7 text-[#015907] hover:bg-[#015907]/10 group-hover:inline-flex"
-                      >
-                        <Pencil className="!size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${item.title ?? "gallery image"}`}
-                        onClick={() => openDelete(item)}
-                        className="hidden h-7 w-7 text-red-600 hover:bg-red-600/10 group-hover:inline-flex"
-                      >
-                        <Trash2 className="!size-3.5" />
-                      </Button>
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {visibleItems.map((item, index) => {
+                const tags = parseGalleryTags(item.tags);
+                const category = item.category?.trim();
+
+                return (
+                  <article
+                    key={item.id ?? index}
+                    className="group flex cursor-pointer flex-col overflow-hidden rounded-lg border border-black/10 bg-white shadow-[0_18px_36px_-30px_rgba(7,91,47,0.55)] transition-transform duration-150 hover:-translate-y-0.5"
+                    onClick={() => openView(item)}
+                  >
+                    <div className="px-4 pt-4 text-center">
+                      <h6 className="text-[1.05rem] font-semibold capitalize text-[#075b2f]">
+                        {item.title}
+                      </h6>
+                      {category && (
+                        <div className="mt-1.5 flex justify-center">
+                          <Badge
+                            variant="secondary"
+                            className="bg-[#f1f5ec] text-[0.7rem] font-medium text-[#075b2f]"
+                          >
+                            {category}
+                          </Badge>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </article>
-              ))}
+
+                    <div className="relative mt-3">
+                      <img
+                        src={item.image ?? ""}
+                        alt={item.title ?? "Gallery image"}
+                        loading="lazy"
+                        className="aspect-square w-full object-cover"
+                      />
+                      <div
+                        className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-white/95 p-1.5 shadow-sm"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Badge
+                          className={
+                            isGalleryPublished(item)
+                              ? "border border-transparent bg-[#075b2f]/10 text-[#075b2f]"
+                              : "border border-transparent bg-amber-500/15 text-amber-700"
+                          }
+                        >
+                          {isGalleryPublished(item) ? "Published" : "Draft"}
+                        </Badge>
+                        <span className="px-1 text-[0.72rem] text-[#5f6a62]">
+                          {dayjs(item.created_at).format("DD MMM YYYY")}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={
+                            isGalleryPublished(item)
+                              ? `Unpublish ${item.title ?? "gallery image"}`
+                              : `Publish ${item.title ?? "gallery image"}`
+                          }
+                          title={isGalleryPublished(item) ? "Unpublish" : "Publish"}
+                          onClick={() => openPublishToggle(item)}
+                          className="hidden h-7 w-7 text-[#015907] hover:bg-[#015907]/10 group-hover:inline-flex"
+                        >
+                          {isGalleryPublished(item) ? (
+                            <EyeOff className="!size-3.5" />
+                          ) : (
+                            <Eye className="!size-3.5" />
+                          )}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Edit ${item.title ?? "gallery image"}`}
+                          onClick={() => openEditFromCard(item)}
+                          className="hidden h-7 w-7 text-[#015907] hover:bg-[#015907]/10 group-hover:inline-flex"
+                        >
+                          <Pencil className="!size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Delete ${item.title ?? "gallery image"}`}
+                          onClick={() => openDelete(item)}
+                          className="hidden h-7 w-7 text-red-600 hover:bg-red-600/10 group-hover:inline-flex"
+                        >
+                          <Trash2 className="!size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 px-3 py-2.5">
+                        {tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full bg-[#f1f5ec] px-2 py-0.5 text-[0.68rem] font-medium text-[#5f6a62]"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
       <Modal noHead={false} title="Add Gallery">
-        <AddGallery close={() => setShowModal(false)} refetch={query.refetch} />
+        <AddGallery
+          close={() => setShowModal(false)}
+          refetch={query.refetch}
+          existingCategories={existingCategories}
+        />
       </Modal>
 
       <View noHead={false} title={selected?.title ?? "View Gallery"}>
@@ -241,7 +314,12 @@ const GalleryPage = () => {
       </View>
 
       <Edit noHead={false} title="Edit Gallery">
-        <EditGallery item={selected} refetch={query.refetch} close={() => setShowEdit(false)} />
+        <EditGallery
+          item={selected}
+          refetch={query.refetch}
+          close={() => setShowEdit(false)}
+          existingCategories={existingCategories}
+        />
       </Edit>
 
       <Delete title="" noHead>

@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "react-toastify";
-import { ImagePlus } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 
 import usePostHook from "@/app/hook/usePost";
+import { formatGalleryTags, parseGalleryTags, removeGalleryTag } from "@/lib/gallery";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,7 +21,9 @@ import {
 } from "@/components/ui/form";
 
 const galleryFormSchema = z.object({
-  title: z.string().min(1, "Title is required."),
+  title: z.string().trim().min(1, "Title is required."),
+  category: z.string().trim().min(1, "Category is required."),
+  tags: z.string(),
   image: z.instanceof(File, { message: "An image is required." }),
 });
 
@@ -28,32 +32,45 @@ type GalleryFormValues = z.infer<typeof galleryFormSchema>;
 interface AddGalleryProps {
   close: () => void;
   refetch: () => void;
+  existingCategories?: string[];
 }
 
-export default function AddGallery({ close, refetch }: AddGalleryProps) {
+export default function AddGallery({ close, refetch, existingCategories = [] }: AddGalleryProps) {
   const { handlePost, isLoading } = usePostHook();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const categoryListId = useId();
 
   const form = useForm<GalleryFormValues>({
     resolver: zodResolver(galleryFormSchema),
-    defaultValues: { title: "", image: undefined as unknown as File },
+    defaultValues: {
+      title: "",
+      category: "",
+      tags: "",
+      image: undefined as unknown as File,
+    },
   });
 
+  const watchedImage = form.watch("image");
+  const watchedTags = form.watch("tags");
+  const parsedTags = parseGalleryTags(watchedTags);
+
   useEffect(() => {
-    const image = form.watch("image");
-    if (!(image instanceof File)) {
+    if (!(watchedImage instanceof File)) {
       setPreviewUrl(null);
       return undefined;
     }
-    const objectUrl = URL.createObjectURL(image);
+    const objectUrl = URL.createObjectURL(watchedImage);
     setPreviewUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [form.watch("image"), form]);
+  }, [watchedImage]);
 
   const onSubmit = (values: GalleryFormValues) => {
     const payload = new FormData();
-    payload.append("title", values.title);
+    payload.append("title", values.title.trim());
+    payload.append("category", values.category.trim());
+    payload.append("tags", formatGalleryTags(values.tags));
     payload.append("image", values.image);
+
     handlePost("admin/frontend/add/gallery", payload, undefined, () => {
       toast.success("Gallery added successfully");
       refetch();
@@ -73,6 +90,76 @@ export default function AddGallery({ close, refetch }: AddGalleryProps) {
               <FormControl>
                 <Input placeholder="e.g. Energy Awards 2026" {...field} />
               </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="category"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Category</FormLabel>
+              <FormControl>
+                <Input
+                  list={existingCategories.length > 0 ? categoryListId : undefined}
+                  placeholder="e.g. Conferences & Summits, Workshops, Awards"
+                  {...field}
+                />
+              </FormControl>
+              {existingCategories.length > 0 && (
+                <datalist id={categoryListId}>
+                  {existingCategories.map((category) => (
+                    <option key={category} value={category} />
+                  ))}
+                </datalist>
+              )}
+              <FormDescription className="text-xs">
+                Gallery photos are grouped by category on the public page.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name="tags"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Tags</FormLabel>
+              <FormControl>
+                <Input placeholder="e.g. solar, clean energy, abuja" {...field} />
+              </FormControl>
+              <FormDescription className="text-xs">
+                Optional. Separate multiple tags with commas.
+              </FormDescription>
+              {parsedTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {parsedTags.map((tag) => (
+                    <Badge
+                      key={tag}
+                      variant="secondary"
+                      className="gap-1 bg-[#075b2f]/10 text-[#075b2f] hover:bg-[#075b2f]/15"
+                    >
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove tag ${tag}`}
+                        onClick={() =>
+                          form.setValue("tags", removeGalleryTag(field.value, tag), {
+                            shouldDirty: true,
+                          })
+                        }
+                        className="rounded-full p-0.5 transition-colors hover:bg-[#075b2f]/15"
+                      >
+                        <X aria-hidden="true" className="size-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
               <FormMessage />
             </FormItem>
           )}

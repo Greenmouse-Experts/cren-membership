@@ -24,7 +24,10 @@ function RouteComponent() {
         description="Updates on CREN programmes and highlights from our events and activities."
       />
       <EventsSection />
-      <PhotoGallerySection description="Moments from CREN's recent events and activities." />
+      <PhotoGallerySection
+        groupByCategory
+        description="Moments from CREN's recent events and activities."
+      />
       {/*<CollaborationCta />*/}
     </>
   );

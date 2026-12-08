@@ -204,6 +204,8 @@ export interface GalleryItem {
   title?: string | null;
   image?: string | null;
   content?: string | null;
+  category?: string | null;
+  tags?: string | string[] | null;
   status?: string | number | boolean | null;
   created_at?: string | null;
   updated_at?: string | null;
