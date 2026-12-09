@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AddGallery from "@/app/admin/Gallery/AddDGallery";
 import EditGallery from "@/app/admin/Gallery/EditGallery";
+import GalleryPage from "@/app/pages/admin/Gallery";
 import {
   formatGalleryTags,
   getGalleryCategories,
@@ -243,5 +244,60 @@ describe("Admin Gallery forms", () => {
     expect((formData as FormData).get("title")).toBe("Old Title");
     expect((formData as FormData).get("category")).toBe("Summits");
     expect((formData as FormData).get("tags")).toBe("solar");
+  });
+
+  it("preserves Add and Edit form edits when window focus triggers a background refetch", async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: {
+        code: 200,
+        message: "OK",
+        data: [
+          galleryRecord({
+            id: 7,
+            title: "Initial Title",
+            category: "Summits",
+            tags: "solar, policy",
+          }),
+        ],
+      },
+    });
+
+    const queryClient = createQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GalleryPage />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("Initial Title");
+
+    // Open Add modal, make edits, simulate leaving window & returning (focus refetch)
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Unsaved New Photo" } });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Workshops" } });
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "draft, battery" } });
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+
+    await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("Title")).toHaveValue("Unsaved New Photo");
+    expect(screen.getByLabelText("Category")).toHaveValue("Workshops");
+    expect(screen.getByLabelText("Tags")).toHaveValue("draft, battery");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // Open Edit modal, make edits, simulate leaving window & returning (focus refetch)
+    fireEvent.click(screen.getByRole("button", { name: "Edit Initial Title" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Edited Title" } });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "Awards" } });
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+
+    await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(3));
+    expect(screen.getByLabelText("Title")).toHaveValue("Edited Title");
+    expect(screen.getByLabelText("Category")).toHaveValue("Awards");
+    expect(screen.getByLabelText("Tags")).toHaveValue("solar, policy");
   });
 });

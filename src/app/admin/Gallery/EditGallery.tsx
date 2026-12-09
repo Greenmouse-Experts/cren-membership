@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -46,6 +46,7 @@ export default function EditGallery({
   const { handlePost, isLoading } = usePostHook();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const categoryListId = useId();
+  const lastItemIdRef = useRef<GalleryItem["id"] | undefined>(item?.id);
 
   const form = useForm<GalleryFormValues>({
     resolver: zodResolver(galleryFormSchema),
@@ -58,6 +59,9 @@ export default function EditGallery({
   });
 
   useEffect(() => {
+    if (lastItemIdRef.current === item?.id) return;
+    lastItemIdRef.current = item?.id;
+
     if (item) {
       form.reset({
         title: item.title ?? "",
